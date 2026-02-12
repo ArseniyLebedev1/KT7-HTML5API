@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Локальное хранилище файлов</title>
+    <style>
+      .file-storage {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 20px;
+      }
+      .upload-area {
+        border: 2px dashed #ccc;
+        padding: 40px;
+        text-align: center;
+        margin-bottom: 20px;
+      }
+      .upload-area.dragover {
+        border-color: #007bff;
+        background: #f8f9ff;
+      }
+      .filters {
+        display: flex;
+        gap: 15px;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+      }
+      .filter-group {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .files-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+        gap: 15px;
+      }
+      .file-item {
+        border: 1px solid #ddd;
+        padding: 15px;
+        border-radius: 8px;
+      }
+      .file-name {
+        font-weight: bold;
+        margin-bottom: 5px;
+        word-break: break-all;
+      }
+      .file-details {
+        font-size: 14px;
+        color: #666;
+      }
+      .file-size {
+        color: #007bff;
+      }
+      .hidden {
+        display: none;
+      }
+      button {
+        padding: 8px 16px;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+      }
+      .btn-primary {
+        background: #007bff;
+        color: white;
+      }
+      .btn-danger {
+        background: #dc3545;
+        color: white;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="file-storage">
+      <h1>Локальное хранилище файлов</h1>
+
+      <div class="upload-area" id="dropZone">
+        <p>Перетащите файлы сюда или кликните для выбора</p>
+        <input type="file" id="fileInput" multiple style="display: none" />
+        <button
+          class="btn-primary"
+          onclick="document.getElementById('fileInput').click()"
+        >
+          Выбрать файлы
+        </button>
+      </div>
+
+      <!-- Фильтры -->
+      <div class="filters">
+        <div class="filter-group">
+          <label>Макс. размер (КБ):</label>
+          <input
+            type="number"
+            id="maxSize"
+            placeholder="Без ограничений"
+            min="0"
+          />
+        </div>
+        <div class="filter-group">
+          <label>Тип файла:</label>
+          <select id="fileType">
+            <option value="">Все типы</option>
+            <option value="image">Изображения</option>
+            <option value="video">Видео</option>
+            <option value="audio">Аудио</option>
+            <option value="document">Документы</option>
+          </select>
+        </div>
+        <button class="btn-primary" onclick="applyFilters()">
+          Применить фильтры
+        </button>
+        <button class="btn-danger" onclick="clearAllFiles()">
+          Очистить все
+        </button>
+      </div>
+
+      <div id="filesContainer" class="files-grid"></div>
+    </div>
+
+    <script>
+      class FileStorage {
+        constructor() {
+          this.files = this.loadFiles();
+          this.filteredFiles = [...this.files];
+          this.init();
+        }
+
+        init() {
+          this.setupDragAndDrop();
+          this.setupFileInput();
+          this.renderFiles();
+          this.setupFilters();
+        }
+
+        loadFiles() {
+          const saved = localStorage.getItem("fileStorage");
+          return saved ? JSON.parse(saved) : [];
+        }
+
+        saveFiles() {
+          localStorage.setItem("fileStorage", JSON.stringify(this.files));
+        }
+
+        formatSize(bytes) {
+          if (bytes === 0) return "0 Bytes";
+          const k = 1024;
+          const sizes = ["Bytes", "KB", "MB", "GB"];
+          const i = Math.floor(Math.log(bytes) / Math.log(k));
+          return (
+            parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + " " + sizes[i]
+          );
+        }
+
+        getFileType(mimeType) {
+          if (mimeType.startsWith("image/")) return "image";
+          if (mimeType.startsWith("video/")) return "video";
+          if (mimeType.startsWith("audio/")) return "audio";
+          if (
+            mimeType.includes("pdf") ||
+            mimeType.includes("word") ||
+            mimeType.includes("excel")
+          )
+            return "document";
+          return "other";
+        }
+
+        addFiles(fileList) {
+          Array.from(fileList).forEach((file) => {
+            // Проверяем, нет ли уже такого файла
+            const exists = this.files.some(
+              (f) => f.name === file.name && f.size === file.size,
+            );
+            if (!exists) {
+              const fileData = {
+                name: file.name,
+                size: file.size,
+                type: file.type,
+                fileType: this.getFileType(file.type),
+                lastModified: file.lastModified,
+              };
+              this.files.unshift(fileData);
+            }
+          });
+          this.saveFiles();
+          this.renderFiles();
+        }
+
+        setupDragAndDrop() {
+          const dropZone = document.getElementById("dropZone");
+
+          ["dragenter", "dragover", "dragleave", "drop"].forEach(
+            (eventName) => {
+              dropZone.addEventListener(eventName, preventDefaults, false);
+            },
+          );
+
+          function preventDefaults(e) {
+            e.preventDefault();
+            e.stopPropagation();
+          }
+
+          ["dragenter", "dragover"].forEach((eventName) => {
+            dropZone.addEventListener(eventName, highlight, false);
+          });
+
+          ["dragleave", "drop"].forEach((eventName) => {
+            dropZone.addEventListener(eventName, unhighlight, false);
+          });
+
+          dropZone.addEventListener("drop", handleDrop, false);
+
+          function highlight(e) {
+            dropZone.classList.add("dragover");
+          }
+
+          function unhighlight(e) {
+            dropZone.classList.remove("dragover");
+          }
+
+          function handleDrop(e) {
+            const fileList = e.dataTransfer.files;
+            this.addFiles(fileList);
+          }
+        }
+
+        setupFileInput() {
+          const fileInput = document.getElementById("fileInput");
+          fileInput.addEventListener("change", (e) => {
+            this.addFiles(e.target.files);
+            fileInput.value = "";
+          });
+        }
+
+        setupFilters() {
+          document
+            .getElementById("maxSize")
+            .addEventListener("input", this.applyFilters.bind(this));
+          document
+            .getElementById("fileType")
+            .addEventListener("change", this.applyFilters.bind(this));
+        }
+
+        applyFilters() {
+          const maxSizeKB =
+            parseInt(document.getElementById("maxSize").value) || Infinity;
+          const selectedType = document.getElementById("fileType").value;
+
+          this.filteredFiles = this.files.filter((file) => {
+            const sizeInKB = file.size / 1024;
+            const typeMatch = !selectedType || file.fileType === selectedType;
+            const sizeMatch = sizeInKB <= maxSizeKB;
+            return typeMatch && sizeMatch;
+          });
+
+          this.renderFiles();
+        }
+
+        renderFiles() {
+          const container = document.getElementById("filesContainer");
+          container.innerHTML = this.filteredFiles
+            .map(
+              (file, index) => `
+            <div class="file-item">
+                <div class="file-name">${file.name}</div>
+                <div class="file-details">
+                    <div>Тип: <span class="file-size">${file.type || "Неизвестно"}</span></div>
+                    <div>Размер: <span class="file-size">${this.formatSize(file.size)}</span></div>
+                    <div>Категория: ${file.fileType}</div>
+                </div>
+                <button class="btn-danger" onclick="fileStorage.removeFile(${this.files.indexOf(file)})" style="margin-top: 10px;">
+                    Удалить
+                </button>
+            </div>
+        `,
+            )
+            .join("");
+        }
+
+        removeFile(index) {
+          if (confirm("Удалить файл?")) {
+            this.files.splice(index, 1);
+            this.saveFiles();
+            this.applyFilters();
+          }
+        }
+      }
+
+      const fileStorage = new FileStorage();
+
+      function applyFilters() {
+        fileStorage.applyFilters();
+      }
+
+      function clearAllFiles() {
+        if (confirm("Очистить все файлы?")) {
+          localStorage.removeItem("fileStorage");
+          fileStorage.files = [];
+          fileStorage.filteredFiles = [];
+          fileStorage.renderFiles();
+        }
+      }
+    </script>
+  </body>
+</html>
